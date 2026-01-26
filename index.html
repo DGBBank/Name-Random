@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SAVE MORE! EARN MORE!</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #f6f7fb;
+            font-family: "Segoe UI", Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #container {
+            width: 100%;
+            max-width: 480px;
+            background: #ffffff;
+            padding: 25px;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+        }
+
+        #logo {
+            width: 60%;
+            max-width: 250px;
+            margin: 0 auto 10px auto;
+            display: block;
+        }
+
+        h1 {
+            font-size: 22px;
+            margin-bottom: 5px;
+            font-weight: 700;
+            color: #0d47a1;
+            text-transform: uppercase;
+        }
+
+        .prize-list {
+            background: #f0f3fa;
+            padding: 12px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            font-size: 15px;
+            text-align: left;
+            line-height: 1.6;
+        }
+
+        select, input {
+            width: 100%;
+            padding: 12px;
+            margin-top: 8px;
+            border-radius: 10px;
+            border: 1px solid #ccc;
+            font-size: 15px;
+            background: white;
+        }
+
+        label {
+            font-size: 14px;
+            font-weight: 600;
+            margin-top: 10px;
+            display: block;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            margin: 8px 0;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            border: none;
+            border-radius: 12px;
+            transition: 0.2s ease-in-out;
+        }
+
+        #randomBtn {
+            background: #1565c0;
+            color: white;
+        }
+        #randomBtn:hover { background: #0d47a1; }
+
+        #historyBtn {
+            background: #43a047;
+            color: white;
+        }
+        #historyBtn:hover { background: #2e7d32; }
+
+        #clearHistoryBtn {
+            background: #d32f2f;
+            color: white;
+        }
+        #clearHistoryBtn:hover { background: #b71c1c; }
+
+        #history {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f0f3fa;
+            border-radius: 12px;
+            font-size: 15px;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        /* Mobile improvements */
+        @media (max-width: 480px) {
+            h1 { font-size: 19px; }
+            .prize-list { font-size: 14px; }
+            button { font-size: 15px; }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="container">
+        <img id="logo" src="Logo.png" alt="Logo">
+
+        <h1>Save More! Earn More!</h1>
+
+        <div class="prize-list">
+            <strong>Prize List</strong><br>
+            🎁 AEON Gift Voucher $100 — <b>X 4</b><br>
+            🎁 AEON Gift Voucher $50 — <b>X 4</b>
+        </div>
+
+        <select id="dropdown"></select>
+
+        <label># of Prizes:</label>
+        <input type="number" id="prizeCount" min="1" max="100" value="1">
+
+        <button id="randomBtn">🎉 Random</button>
+        <button id="historyBtn">📜 View History</button>
+        <button id="clearHistoryBtn">🗑 Clear History</button>
+
+        <div id="history"></div>
+    </div>
+
+    <audio id="winnerSound">
+        <source src="https://www.soundjay.com/human/sounds/applause-8.mp3" type="audio/mpeg">
+    </audio>
+
+   <script>
+    const GITHUB_EXCEL_URL = "https://raw.githubusercontent.com/DGBBank/Name-Random/main/Name.xlsx";
+    let namesWithScores = [];
+    let winners = JSON.parse(localStorage.getItem("winners")) || [];
+
+    function getWinnerNamesSet() {
+        return new Set(winners.map(w => w.name));
+    }
+
+    async function fetchExcelData() {
+        try {
+            const response = await fetch(GITHUB_EXCEL_URL);
+            if (!response.ok) throw new Error("Failed to fetch Excel file.");
+
+            const arrayBuffer = await response.arrayBuffer();
+            const workbook = XLSX.read(arrayBuffer, { type: "array" });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const data = XLSX.utils.sheet_to_json(sheet);
+
+            const firstColumnKey = Object.keys(data[0])[0];
+            const secondColumnKey = Object.keys(data[0])[1];
+            const existingWinners = getWinnerNamesSet();
+
+            namesWithScores = data
+                .map(row => ({
+                    name: row[firstColumnKey],
+                    score: parseFloat(row[secondColumnKey]) || 1
+                }))
+                .filter(entry => entry.name && !existingWinners.has(entry.name));
+
+            populateDropdown();
+        } catch (error) {
+            alert("Error loading names: " + error.message);
+        }
+    }
+
+    function populateDropdown() {
+        const dropdown = document.getElementById("dropdown");
+        dropdown.innerHTML = "";
+
+        if (namesWithScores.length === 0) {
+            dropdown.innerHTML = `<option disabled selected>No names left</option>`;
+            return;
+        }
+
+        namesWithScores.forEach(entry => {
+            const option = document.createElement("option");
+            option.textContent = entry.name;
+            dropdown.appendChild(option);
+        });
+
+        // FIX: ensure valid starting index
+        dropdown.selectedIndex = 0;
+    }
+
+    function weightedRandomSelection(pool) {
+        const totalWeight = pool.reduce((sum, entry) => sum + entry.score, 0);
+        const rand = Math.random() * totalWeight;
+        let runningSum = 0;
+
+        for (let i = 0; i < pool.length; i++) {
+            runningSum += pool[i].score;
+            if (rand <= runningSum) return i;
+        }
+        return pool.length - 1;
+    }
+
+    document.getElementById("randomBtn").addEventListener("click", () => {
+        if (namesWithScores.length === 0) return;
+
+        let prizeCount = parseInt(document.getElementById("prizeCount").value);
+        if (isNaN(prizeCount) || prizeCount <= 0) prizeCount = 1;
+        if (prizeCount > namesWithScores.length) prizeCount = namesWithScores.length;
+
+        const selectedWinners = [];
+        for (let i = 0; i < prizeCount; i++) {
+            const randomIndex = weightedRandomSelection(namesWithScores);
+            const winnerEntry = namesWithScores[randomIndex];
+            const winnerTime = new Date().toLocaleString();
+
+            selectedWinners.push({ name: winnerEntry.name, time: winnerTime });
+            namesWithScores.splice(randomIndex, 1);
+        }
+
+        const dropdown = document.getElementById("dropdown");
+        const allOptions = Array.from(dropdown.options);
+        const lastWinnerIndex = allOptions.findIndex(
+            option => option.textContent === selectedWinners[selectedWinners.length - 1].name
+        );
+
+        let currentIndex = dropdown.selectedIndex;
+        if (currentIndex < 0) currentIndex = 0; // FIX
+
+        let steps = Math.floor(allOptions.length / 2 + lastWinnerIndex);
+        let stepDelay = 15;
+
+        let spin = setInterval(() => {
+            currentIndex = (currentIndex + 1) % allOptions.length;
+            dropdown.selectedIndex = currentIndex;
+            steps--;
+
+            if (steps <= 0) {
+                clearInterval(spin);
+                dropdown.selectedIndex = lastWinnerIndex;
+
+                const sound = document.getElementById("winnerSound");
+                sound.currentTime = 0;
+                sound.play();
+                sound.play().catch(() => {});
+setTimeout(() => {
+    showWinnerPopup(selectedWinners);
+}, 300);
+
+            }
+        }, stepDelay);
+    });
+
+    function showWinnerPopup(winnerList) {
+        alert(`🎉 Winners:\n${winnerList.map(w => w.name).join("\n")}`);
+        winners.push(...winnerList);
+        localStorage.setItem("winners", JSON.stringify(winners));
+        populateDropdown();
+    }
+
+    document.getElementById("historyBtn").addEventListener("click", () => {
+        const historyDiv = document.getElementById("history");
+        if (winners.length === 0) {
+            historyDiv.innerHTML = "<strong>No winners yet</strong>";
+            return;
+        }
+
+        historyDiv.innerHTML = "<strong>Winners:</strong><br><br>" +
+            winners.map(w => `${w.name} — <i>${w.time}</i>`).join("<br>");
+    });
+
+    document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+        if (confirm("Are you sure you want to clear all winners?")) {
+            winners = [];
+            localStorage.removeItem("winners");
+            fetchExcelData();
+            document.getElementById("history").innerHTML = "";
+            alert("History cleared.");
+        }
+    });
+
+    fetchExcelData();
+</script>
+
+</body>
+</html>
